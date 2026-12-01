@@ -64,6 +64,11 @@ const TOOL = {
         default: 30,
         description: "Only include discussions published within the last N days.",
       },
+      subreddits: {
+        type: "array",
+        items: { type: "string" },
+        description: "Optional list of subreddit names to monitor (e.g. ['SaaS', 'coldemail']).",
+      },
       minIntentScore: {
         type: "integer",
         minimum: 1,
