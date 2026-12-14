@@ -3,7 +3,8 @@
  * Spawns `node index.js` over a stdio JSON-RPC pipe and verifies:
  *   1. initialize handshake
  *   2. tools/list returns scan_competitor_pain with the right schema
- *   3. missing-token error handling on tools/call
+ *   3. no APIFY_TOKEN returns sample data on the free plan
+ *   4. a random SIGNALRADAR_PRO_KEY stays on the free plan
  *
  * Run: `node test_mcp.mjs`
  */
@@ -69,6 +70,8 @@ function startServer(env) {
 
 const cleanEnv = { ...process.env, PATH: process.env.PATH };
 delete cleanEnv.APIFY_TOKEN;
+delete cleanEnv.SIGNALRADAR_PRO_KEY;
+delete cleanEnv.SIGNALRADAR_CHECKOUT_URL;
 
 const { child, request, notify, stderr } = startServer(cleanEnv);
 
@@ -124,23 +127,51 @@ try {
     );
   });
 
-  // 4. missing-token error handling
-  await check("tools/call without APIFY_TOKEN returns clean error", async () => {
+  // 4. no token: sample data, still free, checkout placeholder, $10/mo
+  await check("tools/call without APIFY_TOKEN returns sample data on the free plan", async () => {
     const res = await request("tools/call", {
       name: "scan_competitor_pain",
       arguments: { competitors: ["Instantly"] },
     });
     assert.ok(res.result, "tools/call returned no result");
-    assert.equal(res.result.isError, true, "expected isError=true when token missing");
+    assert.equal(res.result.isError, false, "sample output should not be a tool error");
     const text = (res.result.content || []).map((c) => c.text || "").join("");
-    assert.ok(text.includes("APIFY_TOKEN"), "error text does not mention APIFY_TOKEN");
+    assert.ok(text.includes("SAMPLE DATA"), "sample banner missing");
+    assert.ok(text.includes("APIFY_TOKEN"), "sample text does not mention APIFY_TOKEN");
     assert.ok(
       text.includes("https://apify.com/seanxin/b2b-buying-intent-pain-radar"),
-      "error text missing actor link"
+      "sample text missing actor link"
     );
+    assert.ok(text.includes("Free plan"), "empty key should stay on the free plan");
+    assert.ok(text.includes("$10/mo"), "price should be $10/mo");
+    assert.ok(
+      text.includes("REPLACE_WITH_PADDLE_CHECKOUT_URL"),
+      "upgrade message should include the checkout placeholder"
+    );
+    assert.equal(text.includes("Pro license active"), false);
+    assert.equal(text.includes("not accepted"), false);
   });
 
   child.kill();
+
+  const randomKeyEnv = { ...cleanEnv, SIGNALRADAR_PRO_KEY: "not-a-real-license" };
+  const randomServer = startServer(randomKeyEnv);
+  await check("random non-empty key stays on the free plan", async () => {
+    const res = await randomServer.request("tools/call", {
+      name: "scan_competitor_pain",
+      arguments: { competitors: ["Instantly"], maxResults: 500 },
+    });
+    assert.equal(res.result.isError, false);
+    const text = (res.result.content || []).map((c) => c.text || "").join("");
+    assert.ok(text.includes("Free plan"), "random key unlocked Pro");
+    assert.ok(text.includes("$10/mo"));
+    assert.equal(text.includes("Pro license active"), false);
+    assert.ok(
+      /not configured|not accepted/.test(text),
+      "random key should be rejected or blocked because verification is not configured"
+    );
+  });
+  randomServer.child.kill();
 } catch (err) {
   results.push(`FAIL  unexpected: ${err && err.stack ? err.stack : err}`);
   process.exitCode = 1;

@@ -1,11 +1,12 @@
 # Smithery.ai deployment configuration for competitor-pain-mcp
 # Docs: https://smithery.ai/docs/deployments/configuration
 name: competitor-pain-mcp
-version: 1.0.0
+version: 1.1.0
 description: >-
   Stdio MCP server that exposes the scan_competitor_pain tool, backed by the
   Apify Actor seanxin/b2b-buying-intent-pain-radar. Scans Hacker News, Reddit,
-  GitHub Issues and Dev.to for B2B buying/switching intent signals.
+  GitHub Issues and Dev.to for B2B buying/switching intent signals. Omitting
+  the Apify token returns sample data. Pro ($10/mo) is a signed license key.
 homepage: https://apify.com/seanxin/b2b-buying-intent-pain-radar
 repository: https://github.com/seanxin126/competitor-pain-mcp
 keywords:
@@ -28,31 +29,41 @@ startCommand:
     env:
       APIFY_TOKEN:
         type: string
-        description: Apify API Token for running seanxin/b2b-buying-intent-pain-radar
-        required: true
+        description: >-
+          Optional. Apify API token for live scans. Leave empty for sample output.
+        required: false
+      SIGNALRADAR_PRO_KEY:
+        type: string
+        description: >-
+          Optional. Signed Pro license ($10/mo). A missing or invalid key stays on
+          the free plan (max 5 results).
+        required: false
 
   # Smithery connection-form schema (mirrors `config.env` above) plus the
   # mapping that turns the collected config into the process launch command.
   configSchema:
     type: object
-    required:
-      - apifyToken
     properties:
       apifyToken:
         type: string
         title: Apify API Token
         description: >-
-          Apify API Token for running seanxin/b2b-buying-intent-pain-radar.
-          Create a personal access token at
-          https://apify.com/account/integrations
-        examples:
-          - apify_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+          Optional. Apify API token for live scans of
+          seanxin/b2b-buying-intent-pain-radar. Leave empty to get sample output.
+          Create a token at https://apify.com/account/integrations
+      proKey:
+        type: string
+        title: SignalRadar Pro license key
+        description: >-
+          Optional. License key emailed after a $10/mo Paddle subscription.
+          Omit it for the free plan.
 
   commandFunction: |-
     (config) => ({
       command: 'node',
       args: ['index.js'],
       env: {
-        APIFY_TOKEN: config.apifyToken,
+        ...(config.apifyToken ? { APIFY_TOKEN: config.apifyToken } : {}),
+        ...(config.proKey ? { SIGNALRADAR_PRO_KEY: config.proKey } : {}),
       },
     })
