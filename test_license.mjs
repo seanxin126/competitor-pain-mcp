@@ -114,7 +114,7 @@ await check("tampered payload, wrong product, and expired key stay free", () => 
 });
 
 await check("published checkout URL and public key reject a random string", () => {
-  assert.equal(billingConfig.checkoutUrl, "https://seanxin126.github.io/signalradar/#pro");
+  assert.equal(billingConfig.checkoutUrl, "https://signalradar.seanxin.qzz.io/");
   assert.equal(billingConfig.licensePublicKey, "Y5nK9aRTawMDqfgxrfZ1N7HfrGHa_oPIpe2Brr48hL4");
   crypto.createPublicKey({
     key: { kty: "OKP", crv: "Ed25519", x: billingConfig.licensePublicKey },

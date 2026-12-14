@@ -25,7 +25,7 @@ Free works with no license key. A missing, random, expired, or badly signed key 
 
 **Upgrade to Pro ($10/mo):**
 
-1. Open [https://seanxin126.github.io/signalradar/#pro](https://seanxin126.github.io/signalradar/#pro).
+1. Open [https://signalradar.seanxin.qzz.io/](https://signalradar.seanxin.qzz.io/).
 2. Pay $10/mo. Paddle is the merchant of record and handles the card.
 3. The seller emails one license key after the sale. That email is sent by hand. The same `SIGNALRADAR_PRO_KEY` unlocks this server and [saas-pricing-changelog-mcp](https://github.com/seanxin126/saas-pricing-changelog-mcp). Keys last 35 days; a new key is emailed when the subscription renews.
 4. Set `SIGNALRADAR_PRO_KEY` to that key:
@@ -103,7 +103,7 @@ Issuing is **manual**. There is no server that mints a key the moment Paddle is 
 
 `billing.config.js` already has the public checkout URL and the Ed25519 public key. Do not generate a new keypair. A new pair will not match this public key. Do not commit a private key or a Paddle secret API key.
 
-The customer-facing checkout URL is https://seanxin126.github.io/signalradar/#pro. `checkout/index.html` in this repo is not that page. It contains the public Paddle client-side token and price id so a local copy can open checkout. It is not hosted at the landing URL.
+The customer-facing checkout URL is https://signalradar.seanxin.qzz.io/. `checkout/index.html` in this repo is not that page. It contains the public Paddle client-side token and price id so a local copy can open checkout. It is not hosted at the landing URL.
 
 Paddle’s own docs, checked for this change:
 
@@ -122,17 +122,17 @@ Paddle’s own docs, checked for this change:
 
 ### 2. Checkout page
 
-Buyers are sent to https://seanxin126.github.io/signalradar/#pro. That is the public checkout link in `billing.config.js`. Do not change the Paddle default payment link from this repository.
+Buyers are sent to https://signalradar.seanxin.qzz.io/. That is the public checkout link in `billing.config.js`. Do not change the Paddle default payment link from this repository.
 
 `checkout/index.html` already contains the public client-side token `live_5b12e94dfba4a69d6c66fd02ad7` and price id `pri_01m9tjm4enjy1318m6t366rv39`. Those are not secret API keys. The file is not the page at the landing URL. The legal name and contact email in that file are still placeholders.
 
-The live landing page has to show the $10/mo offer and open Paddle Checkout for that price. Until that `#pro` section is on the hosted site, the link in the free-plan reply does not start a payment.
+Paddle approved https://signalradar.seanxin.qzz.io/ for checkout. The github.io domain was not approved.
 
 ### 3. Keep the published public key
 
 `licensePublicKey` in `billing.config.js` is `Y5nK9aRTawMDqfgxrfZ1N7HfrGHa_oPIpe2Brr48hL4`. Sign keys with the private key that matches it. Do not run `scripts/generate-license-keypair.mjs` unless you intend to replace that public key everywhere, including the pricing server.
 
-`checkoutUrl` is `https://seanxin126.github.io/signalradar/#pro`. Buyers see that link on the free plan. `SIGNALRADAR_CHECKOUT_URL` overrides it for the process you ship. Buyers should not have to set it.
+`checkoutUrl` is `https://signalradar.seanxin.qzz.io/`. Buyers see that link on the free plan. `SIGNALRADAR_CHECKOUT_URL` overrides it for the process you ship. Buyers should not have to set it.
 
 ### 4. Deliver a key after each sale
 

@@ -145,7 +145,7 @@ try {
     assert.ok(text.includes("Free plan"), "empty key should stay on the free plan");
     assert.ok(text.includes("$10/mo"), "price should be $10/mo");
     assert.ok(
-      text.includes("https://seanxin126.github.io/signalradar/#pro"),
+      text.includes("https://signalradar.seanxin.qzz.io/"),
       "upgrade message should include the public checkout URL"
     );
     assert.equal(text.includes("Pro license active"), false);

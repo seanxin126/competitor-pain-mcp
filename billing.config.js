@@ -8,6 +8,6 @@
 export const billingConfig = {
   priceLabel: "$10/mo",
   productId: "signalradar-pro",
-  checkoutUrl: "https://seanxin126.github.io/signalradar/#pro",
+  checkoutUrl: "https://signalradar.seanxin.qzz.io/",
   licensePublicKey: "Y5nK9aRTawMDqfgxrfZ1N7HfrGHa_oPIpe2Brr48hL4",
 };
