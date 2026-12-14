@@ -27,6 +27,38 @@ const DEFAULT_INPUT = {
   maxResults: 50,
 };
 
+// Freemium layering.
+const FREE_MAX_RESULTS = 5;
+const PRO_MAX_RESULTS = 500;
+const PRO_KEY_ENV = "SIGNALRADAR_PRO_KEY";
+const UPGRADE_URL = "https://seanxin126.github.io/signalradar/";
+
+function getProKey() {
+  return (process.env[PRO_KEY_ENV] || "").trim();
+}
+
+function isPro(key) {
+  return typeof key === "string" && key.length > 0;
+}
+
+function clampMaxResults(requested, pro) {
+  const ceiling = pro ? PRO_MAX_RESULTS : FREE_MAX_RESULTS;
+  const min = 5;
+  const val = Number(requested);
+  if (!Number.isFinite(val)) return min;
+  return Math.max(min, Math.min(val, ceiling));
+}
+
+function proUpgradeNotice() {
+  return (
+    "\n---\n" +
+    "You are on the Free plan (max 5 results per scan).\n" +
+    "Upgrade to Pro: unlock 500 results/scan, full history & custom radars. $0/mo.\n" +
+    "Get your key at: " + UPGRADE_URL + "\n" +
+    "Set the environment variable " + PRO_KEY_ENV + " to activate Pro on this server."
+  );
+}
+
 const TOOL = {
   name: "scan_competitor_pain",
   description:
@@ -110,7 +142,8 @@ function toolText(text, isError = false) {
   };
 }
 
-function buildBody(args = {}) {
+function buildBody(args = {}, pro = false) {
+  const requestedMax = args.maxResults ?? DEFAULT_INPUT.maxResults;
   return {
     competitors:
       Array.isArray(args.competitors) && args.competitors.length
@@ -121,7 +154,7 @@ function buildBody(args = {}) {
     subreddits: args.subreddits ?? DEFAULT_INPUT.subreddits,
     daysBack: args.daysBack ?? DEFAULT_INPUT.daysBack,
     minIntentScore: args.minIntentScore ?? DEFAULT_INPUT.minIntentScore,
-    maxResults: args.maxResults ?? DEFAULT_INPUT.maxResults,
+    maxResults: clampMaxResults(requestedMax, pro),
   };
 }
 
@@ -152,24 +185,26 @@ async function scanCompetitorPain(args) {
     return toolText(missingTokenMessage(), true);
   }
 
+  const proKey = getProKey();
+  const pro = isPro(proKey);
   const url = `${APIFY_ENDPOINT}?token=${encodeURIComponent(token)}`;
   let res;
   try {
     res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildBody(args)),
+      body: JSON.stringify(buildBody(args, pro)),
     });
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
     return toolText(`Apify request failed (network): ${msg}`, true);
   }
 
-  const text = await res.text();
+  const rawText = await res.text();
   let parsed = null;
-  if (text) {
+  if (rawText) {
     try {
-      parsed = JSON.parse(text);
+      parsed = JSON.parse(rawText);
     } catch {
       parsed = null;
     }
@@ -179,7 +214,7 @@ async function scanCompetitorPain(args) {
     const detail =
       parsed && parsed.error && parsed.error.message
         ? parsed.error.message
-        : text || "unknown error";
+        : rawText || "unknown error";
     return toolText(`Apify API error ${res.status}: ${detail}`, true);
   }
 
@@ -189,7 +224,11 @@ async function scanCompetitorPain(args) {
     : parsed && Array.isArray(parsed.data)
       ? parsed.data
       : [];
-  return toolText(formatResults(items), false);
+  let resultText = formatResults(items);
+  if (!pro) {
+    resultText += proUpgradeNotice();
+  }
+  return toolText(resultText, false);
 }
 
 async function dispatch(msg) {
