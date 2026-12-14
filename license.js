@@ -1,13 +1,19 @@
 /**
- * Offline Pro licenses.
+ * Offline Pro licenses for product "signalradar-pro".
  *
- * Paddle Billing collects the payment, but it does not issue or validate
- * license keys. A webhook fulfiller would need a server. This module instead
- * checks an Ed25519 signature with Node's built-in crypto.
+ * One Paddle purchase, one SIGNALRADAR_PRO_KEY, shared with
+ * saas-pricing-changelog-mcp. New keys use that server's format:
+ *   SRPRO1.<base64url(JSON)>.<base64url(ed25519 signature)>
+ *   JSON keys in order exp, product, sub, v
+ *   The signature covers those exact UTF-8 JSON bytes.
  *
- * The owner signs keys with a private key that never ships in this repo.
- * The matching public key is pasted into billing.config.js. A random string
- * does not verify. An expired signature does not unlock Pro.
+ * This verifier also accepts an older key from this repo that signed the
+ * base64url payload text and carried plan "pro" plus email. Those older
+ * keys do not verify on the pricing server. Unsigned, forged, and expired
+ * keys stay on the free plan.
+ *
+ * Paddle Billing does not issue or validate license keys. The owner signs
+ * a key locally after payment. The private key never ships in this program.
  */
 
 import crypto from "node:crypto";
@@ -27,34 +33,31 @@ export function generateKeyPair() {
   };
 }
 
+export function canonicalPayload({ v = 1, product = PRODUCT_ID, sub, exp }) {
+  return JSON.stringify({ exp, product, sub, v });
+}
+
 export function issueLicense(privateKeyPem, options = {}) {
-  const email = String(options.email || "").trim();
-  if (!email.includes("@") || email.length > 200) {
+  const sub = String(options.sub ?? options.email ?? "").trim();
+  if (!sub.includes("@") || sub.length > 200) {
     throw new Error("issueLicense requires a buyer email");
   }
-  const days = options.days === undefined ? DEFAULT_LICENSE_DAYS : Number(options.days);
-  if (!Number.isInteger(days) || days < 1 || days > 366) {
-    throw new Error("license days must be an integer from 1 to 366");
+  let exp;
+  if (options.exp !== undefined) {
+    exp = Number(options.exp);
+    if (!Number.isInteger(exp)) throw new Error("exp must be an integer unix timestamp");
+  } else {
+    const days = options.days === undefined ? DEFAULT_LICENSE_DAYS : Number(options.days);
+    if (!Number.isInteger(days) || days < 1 || days > 366) {
+      throw new Error("license days must be an integer from 1 to 366");
+    }
+    const now = typeof options.now === "number" ? options.now : Date.now();
+    exp = Math.floor(now / 1000) + days * 86400;
   }
-  const now = typeof options.now === "number" ? options.now : Date.now();
-  const iat = Math.floor(now / 1000);
-  const payload = {
-    v: 1,
-    product: PRODUCT_ID,
-    plan: "pro",
-    email,
-    iat,
-    exp: iat + days * 86400,
-  };
-  if (options.txn !== undefined && options.txn !== null && String(options.txn).trim() !== "") {
-    const txn = String(options.txn).trim();
-    if (txn.length > 80) throw new Error("transaction id is too long");
-    payload.txn = txn;
-  }
-  const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const payload = canonicalPayload({ sub, exp });
   const privateKey = crypto.createPrivateKey(privateKeyPem);
-  const signature = crypto.sign(null, Buffer.from(payloadB64), privateKey);
-  return `${KEY_PREFIX}.${payloadB64}.${Buffer.from(signature).toString("base64url")}`;
+  const signature = crypto.sign(null, Buffer.from(payload), privateKey);
+  return `${KEY_PREFIX}.${Buffer.from(payload).toString("base64url")}.${Buffer.from(signature).toString("base64url")}`;
 }
 
 export function verifyLicense(token, options = {}) {
@@ -75,33 +78,62 @@ export function verifyLicense(token, options = {}) {
     return { pro: false, reason: "invalid" };
   }
 
-  let payload;
+  let payloadBytes;
+  let signature;
   try {
-    const signature = Buffer.from(parts[2], "base64url");
-    const signed = Buffer.from(parts[1]);
-    const ok = crypto.verify(null, signed, publicKey, signature);
-    if (!ok) return { pro: false, reason: "invalid" };
-    payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    payloadBytes = Buffer.from(parts[1], "base64url");
+    signature = Buffer.from(parts[2], "base64url");
   } catch {
     return { pro: false, reason: "invalid" };
   }
 
-  if (!payload || payload.v !== 1 || payload.product !== PRODUCT_ID || payload.plan !== "pro") {
+  const sharedOk = signatureOk(payloadBytes, publicKey, signature);
+  const legacyOk = !sharedOk && signatureOk(Buffer.from(parts[1]), publicKey, signature);
+  if (!sharedOk && !legacyOk) return { pro: false, reason: "invalid" };
+
+  let payload;
+  try {
+    payload = JSON.parse(payloadBytes.toString("utf8"));
+  } catch {
     return { pro: false, reason: "invalid" };
   }
-  if (typeof payload.email !== "string" || !payload.email.includes("@")) {
+
+  if (!payload || payload.v !== 1 || payload.product !== PRODUCT_ID) {
     return { pro: false, reason: "invalid" };
   }
-  if (!Number.isFinite(payload.iat) || !Number.isFinite(payload.exp)) {
-    return { pro: false, reason: "invalid" };
-  }
-  if (payload.iat * 1000 > now + MAX_FUTURE_IAT_MS) {
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
     return { pro: false, reason: "invalid" };
   }
   if (payload.exp * 1000 <= now) {
     return { pro: false, reason: "expired", exp: payload.exp };
   }
+
+  if (sharedOk) {
+    if (typeof payload.sub !== "string" || !payload.sub.trim()) {
+      return { pro: false, reason: "invalid" };
+    }
+    return { pro: true, reason: "ok", email: payload.sub.trim(), exp: payload.exp };
+  }
+
+  if (payload.plan !== "pro") return { pro: false, reason: "invalid" };
+  if (typeof payload.email !== "string" || !payload.email.includes("@")) {
+    return { pro: false, reason: "invalid" };
+  }
+  if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat)) {
+    return { pro: false, reason: "invalid" };
+  }
+  if (payload.iat * 1000 > now + MAX_FUTURE_IAT_MS) {
+    return { pro: false, reason: "invalid" };
+  }
   return { pro: true, reason: "ok", email: payload.email, exp: payload.exp };
+}
+
+function signatureOk(message, publicKey, signature) {
+  try {
+    return crypto.verify(null, message, publicKey, signature);
+  } catch {
+    return false;
+  }
 }
 
 function importPublicKey(value) {

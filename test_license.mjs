@@ -10,6 +10,7 @@
  * Run: node test_license.mjs
  */
 
+import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
+import { billingConfig } from "./billing.config.js";
 import {
   DEFAULT_LICENSE_DAYS,
   PLACEHOLDER_PUBLIC_KEY,
@@ -109,6 +111,74 @@ await check("tampered payload, wrong product, and expired key stay free", () => 
   const expiredResult = verifyLicense(expired, { publicKey: pair.publicKey, now: NOW });
   assert.equal(expiredResult.pro, false);
   assert.equal(expiredResult.reason, "expired");
+});
+
+await check("published checkout URL and public key reject a random string", () => {
+  assert.equal(billingConfig.checkoutUrl, "https://seanxin126.github.io/signalradar/#pro");
+  assert.equal(billingConfig.licensePublicKey, "Y5nK9aRTawMDqfgxrfZ1N7HfrGHa_oPIpe2Brr48hL4");
+  crypto.createPublicKey({
+    key: { kty: "OKP", crv: "Ed25519", x: billingConfig.licensePublicKey },
+    format: "jwk",
+  });
+  const random = verifyLicense("not-a-real-license", {
+    publicKey: billingConfig.licensePublicKey,
+    now: NOW,
+  });
+  assert.equal(random.pro, false);
+  assert.equal(random.reason, "invalid");
+  const foreign = verifyLicense(signed(), {
+    publicKey: billingConfig.licensePublicKey,
+    now: NOW,
+  });
+  assert.equal(foreign.pro, false);
+});
+
+await check("shared keys verify on both servers; the old format verifies only here", () => {
+  const exp = Math.floor(NOW / 1000) + DEFAULT_LICENSE_DAYS * 86400;
+  const issuedHere = signed();
+  const parsed = JSON.parse(Buffer.from(issuedHere.split(".")[1], "base64url").toString("utf8"));
+  assert.deepEqual(Object.keys(parsed), ["exp", "product", "sub", "v"]);
+  assert.equal(parsed.sub, "buyer@example.com");
+  assert.equal(parsed.product, PRODUCT_ID);
+
+  const pem = crypto.createPublicKey(crypto.createPrivateKey(pair.privateKeyPem)).export({
+    type: "spki",
+    format: "pem",
+  });
+  const onPricingServer = verifyPricingServer(issuedHere, pem, NOW);
+  assert.equal(onPricingServer.pro, true);
+  assert.equal(onPricingServer.subject, "buyer@example.com");
+
+  const raw = JSON.stringify({ exp, product: PRODUCT_ID, sub: "buyer@example.com", v: 1 });
+  const sig = crypto.sign(null, Buffer.from(raw), crypto.createPrivateKey(pair.privateKeyPem));
+  const issuedThere = `SRPRO1.${Buffer.from(raw).toString("base64url")}.${Buffer.from(sig).toString("base64url")}`;
+  assert.equal(issuedThere, issuedHere);
+  assert.equal(verifyLicense(issuedThere, { publicKey: pair.publicKey, now: NOW }).pro, true);
+  assert.equal(verifyPricingServer(issuedThere, pem, NOW).pro, true);
+
+  const legacy = issueLegacy(pair.privateKeyPem, {
+    email: "buyer@example.com",
+    iat: Math.floor(NOW / 1000),
+    exp,
+  });
+  assert.equal(verifyLicense(legacy, { publicKey: pair.publicKey, now: NOW }).pro, true);
+  assert.equal(verifyPricingServer(legacy, pem, NOW).pro, false);
+
+  const expiredExp = Math.floor(NOW / 1000) - 10;
+  const expiredRaw = JSON.stringify({
+    exp: expiredExp,
+    product: PRODUCT_ID,
+    sub: "buyer@example.com",
+    v: 1,
+  });
+  const expiredSig = crypto.sign(
+    null,
+    Buffer.from(expiredRaw),
+    crypto.createPrivateKey(pair.privateKeyPem)
+  );
+  const expired = `SRPRO1.${Buffer.from(expiredRaw).toString("base64url")}.${Buffer.from(expiredSig).toString("base64url")}`;
+  assert.equal(verifyLicense(expired, { publicKey: pair.publicKey, now: NOW }).reason, "expired");
+  assert.equal(verifyPricingServer(expired, pem, NOW).reason, "expired");
 });
 
 await check("placeholder public key does not unlock Pro", () => {
@@ -273,6 +343,67 @@ await check("owner scripts generate a keypair and issue a key that verifies", as
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+function issueLegacy(privateKeyPem, { email, iat, exp }) {
+  const payload = JSON.stringify({
+    v: 1,
+    product: "signalradar-pro",
+    plan: "pro",
+    email,
+    iat,
+    exp,
+  });
+  const payloadB64 = Buffer.from(payload).toString("base64url");
+  const signature = crypto.sign(
+    null,
+    Buffer.from(payloadB64),
+    crypto.createPrivateKey(privateKeyPem)
+  );
+  return `SRPRO1.${payloadB64}.${Buffer.from(signature).toString("base64url")}`;
+}
+
+// Same checks as verifyProLicense in seanxin126/saas-pricing-changelog-mcp
+// license.js on branch cursor/paddle-signed-licenses-e5f8.
+function verifyPricingServer(token, publicKeyPem, now) {
+  const presented = String(token || "").trim();
+  if (!presented) return { pro: false, reason: "missing_key" };
+  const parts = presented.split(".");
+  if (parts.length !== 3 || parts[0] !== "SRPRO1" || !parts[1] || !parts[2]) {
+    return { pro: false, reason: "invalid_key" };
+  }
+  let payloadBytes;
+  let signature;
+  try {
+    payloadBytes = Buffer.from(parts[1], "base64url");
+    signature = Buffer.from(parts[2], "base64url");
+  } catch {
+    return { pro: false, reason: "invalid_key" };
+  }
+  let ok = false;
+  try {
+    ok = crypto.verify(null, payloadBytes, crypto.createPublicKey(publicKeyPem), signature);
+  } catch {
+    return { pro: false, reason: "seller_not_configured" };
+  }
+  if (!ok) return { pro: false, reason: "invalid_key" };
+  let payload;
+  try {
+    payload = JSON.parse(payloadBytes.toString("utf8"));
+  } catch {
+    return { pro: false, reason: "invalid_key" };
+  }
+  if (!payload || payload.v !== 1 || payload.product !== "signalradar-pro") {
+    return { pro: false, reason: "invalid_key" };
+  }
+  if (typeof payload.sub !== "string" || !payload.sub.trim()) {
+    return { pro: false, reason: "invalid_key" };
+  }
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
+    return { pro: false, reason: "invalid_key" };
+  }
+  if (payload.exp * 1000 <= now) return { pro: false, reason: "expired" };
+  return { pro: true, reason: "valid", subject: payload.sub.trim(), exp: payload.exp };
+}
 
 function runNode(script, args) {
   return new Promise((resolve) => {

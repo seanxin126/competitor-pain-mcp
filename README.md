@@ -25,9 +25,9 @@ Free works with no license key. A missing, random, expired, or badly signed key 
 
 **Upgrade to Pro ($10/mo):**
 
-1. Open the checkout page (the seller fills this in — until then the link is the placeholder `REPLACE_WITH_PADDLE_CHECKOUT_URL`).
+1. Open [https://seanxin126.github.io/signalradar/#pro](https://seanxin126.github.io/signalradar/#pro).
 2. Pay $10/mo. Paddle is the merchant of record and handles the card.
-3. The seller emails a license key after the sale. That email is sent by hand. Keys last 35 days; a new key is emailed when the subscription renews.
+3. The seller emails one license key after the sale. That email is sent by hand. The same `SIGNALRADAR_PRO_KEY` unlocks this server and [saas-pricing-changelog-mcp](https://github.com/seanxin126/saas-pricing-changelog-mcp). Keys last 35 days; a new key is emailed when the subscription renews.
 4. Set `SIGNALRADAR_PRO_KEY` to that key:
 
 ```json
@@ -84,11 +84,26 @@ Paddle Billing takes the payment and pays the seller. It does not generate or va
 
 The server verifies an Ed25519 signature with Node’s built-in `crypto`. The public key is in `billing.config.js`. The private key stays with the seller. No license call leaves the machine.
 
+New keys use the shared format, which the pricing server also accepts:
+
+| Field | Value |
+|---|---|
+| Token | `SRPRO1.<base64url payload>.<base64url signature>` |
+| Signature | Ed25519 over the exact UTF-8 JSON bytes |
+| JSON key order | `exp`, `product`, `sub`, `v` |
+| `product` | `signalradar-pro` |
+| `sub` | Buyer email |
+| `exp` | Unix seconds |
+
+This server still accepts an older key that signed the base64url text and stored `plan: "pro"` plus `email`. That older key does not verify on the pricing server. `scripts/issue-license.mjs` now prints the shared format.
+
 Issuing is **manual**. There is no server that mints a key the moment Paddle is paid, and there is no instant revoke. A key works until its expiry. Canceling in Paddle stops the next key from being sent; it does not cut off a key that was already emailed. A copied key works on any machine until it expires.
 
 ## What the owner must set up
 
-Nothing in this repo charges a card yet. `billing.config.js` and `checkout/index.html` ship with `REPLACE_WITH_*` placeholders. Do not invent a checkout URL. Replace the placeholders after the Paddle account exists. Do not commit `license-private.pem` or any Paddle secret API key.
+`billing.config.js` already has the public checkout URL and the Ed25519 public key. Do not generate a new keypair. A new pair will not match this public key. Do not commit a private key or a Paddle secret API key.
+
+The customer-facing checkout URL is https://seanxin126.github.io/signalradar/#pro. `checkout/index.html` in this repo is not that page. It contains the public Paddle client-side token and price id so a local copy can open checkout. It is not hosted at the landing URL.
 
 Paddle’s own docs, checked for this change:
 
@@ -107,32 +122,17 @@ Paddle’s own docs, checked for this change:
 
 ### 2. Checkout page
 
-Paddle does not give you a single hosted `https://buy.paddle.com/...` link to paste. You host a page, Paddle approves that domain, and the page opens Paddle Checkout.
+Buyers are sent to https://seanxin126.github.io/signalradar/#pro. That is the public checkout link in `billing.config.js`. Do not change the Paddle default payment link from this repository.
 
-1. Publish an HTTPS site that shows the product, the **$10/mo** price, your legal name, terms, a refund policy, and a privacy policy. `checkout/index.html` is that page as a template.
-2. In the template, replace:
-   - `REPLACE_WITH_SELLER_LEGAL_NAME`
-   - `REPLACE_WITH_CONTACT_EMAIL`
-   - `REPLACE_WITH_PADDLE_CLIENT_TOKEN` — a **client-side** token from Paddle → Developer tools → Authentication. It is public by design. Do not paste a secret API key.
-   - `REPLACE_WITH_PADDLE_PRICE_ID` — the `pri_...` id from the price you create below.
-3. Read the terms in the template and change anything that does not match what you will actually do. The template is not legal advice.
-4. Submit the domain under **Paddle → My account → Settings → Website approval**.
-5. Set **Paddle → Checkout → Checkout configuration → Default payment link** to that page’s URL. The page loads Paddle.js and does not auto-open checkout, so Paddle can still append `?_ptxn=` for payment-method updates.
-6. Create the product: **Paddle → Catalog → Products → New product** (for example “SignalRadar Pro”). Add a price of **USD 10.00**, billing period **Monthly**. Copy the price id (`pri_...`) into the template. Do not turn on license-key fulfillment; Billing does not offer it.
-7. Open the published page and confirm **Subscribe — $10/mo** opens Paddle Checkout.
+`checkout/index.html` already contains the public client-side token `live_5b12e94dfba4a69d6c66fd02ad7` and price id `pri_01m9tjm4enjy1318m6t366rv39`. Those are not secret API keys. The file is not the page at the landing URL. The legal name and contact email in that file are still placeholders.
 
-### 3. Point this server at the page and the public key
+The live landing page has to show the $10/mo offer and open Paddle Checkout for that price. Until that `#pro` section is on the hosted site, the link in the free-plan reply does not start a payment.
 
-1. Paste the published page URL into `billing.config.js`, replacing `REPLACE_WITH_PADDLE_CHECKOUT_URL`. That string is what Free-tier replies show as the buy link. You can instead set `SIGNALRADAR_CHECKOUT_URL` in the environment you distribute. Buyers should not have to set it.
-2. On your own computer, generate a keypair:
+### 3. Keep the published public key
 
-```bash
-node scripts/generate-license-keypair.mjs --private-out license-private.pem
-```
+`licensePublicKey` in `billing.config.js` is `Y5nK9aRTawMDqfgxrfZ1N7HfrGHa_oPIpe2Brr48hL4`. Sign keys with the private key that matches it. Do not run `scripts/generate-license-keypair.mjs` unless you intend to replace that public key everywhere, including the pricing server.
 
-3. Paste the printed `PUBLIC_KEY=` value into `billing.config.js` as `licensePublicKey`, replacing `REPLACE_WITH_ED25519_PUBLIC_KEY`.
-4. Keep `license-private.pem` offline. It is gitignored. Never commit it, never email it, and never put it in the MCP config. Anyone with that file can mint Pro keys.
-5. Ship the updated `billing.config.js` (checkout URL + public key) with the server. Until the public key is replaced, every key stays on Free.
+`checkoutUrl` is `https://seanxin126.github.io/signalradar/#pro`. Buyers see that link on the free plan. `SIGNALRADAR_CHECKOUT_URL` overrides it for the process you ship. Buyers should not have to set it.
 
 ### 4. Deliver a key after each sale
 
@@ -144,13 +144,14 @@ This is manual.
 ```bash
 node scripts/issue-license.mjs \
   --key-file license-private.pem \
-  --email buyer@example.com \
-  --txn txn_01h...
+  --email buyer@example.com
 ```
 
-3. Email the single `SRPRO1....` line to that buyer. Tell them to set `SIGNALRADAR_PRO_KEY`.
+The command prints one `SRPRO1.` line. The buyer email is the `sub` field. That line is the whole `SIGNALRADAR_PRO_KEY` for both servers.
+
+3. Email that line to that buyer. Tell them to set `SIGNALRADAR_PRO_KEY`.
 4. When the subscription renews, run the command again and email the new key. If the buyer cancels, refunds, or the charge fails, do not send another key. The key they already have keeps working until it expires.
-5. To rotate a leaked seller key, generate a new keypair, ship the new public key, and reissue keys to current buyers. Old signatures stop verifying as soon as the new public key is what customers run.
+5. Rotating the seller key means publishing a new public key in both MCP servers and reissuing keys. Do not do that for the key already in `billing.config.js`.
 
 ## Development
 

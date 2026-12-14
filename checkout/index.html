@@ -30,9 +30,9 @@
       Paddle is the merchant of record and processes the payment.
     </p>
     <p class="note" id="setup-note">
-      This page is a template. Checkout stays disabled until the seller replaces
-      <code>REPLACE_WITH_PADDLE_CLIENT_TOKEN</code>, <code>REPLACE_WITH_PADDLE_PRICE_ID</code>,
-      <code>REPLACE_WITH_SELLER_LEGAL_NAME</code>, and <code>REPLACE_WITH_CONTACT_EMAIL</code>.
+      Buyers pay at
+      <a href="https://seanxin126.github.io/signalradar/#pro">https://seanxin126.github.io/signalradar/#pro</a>.
+      This file is not that page. The legal name and contact email below are still placeholders.
     </p>
     <p><button type="button" id="buy">Subscribe — $10/mo</button></p>
 
@@ -108,12 +108,11 @@
   </main>
   <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
   <script>
-    const CLIENT_TOKEN = "REPLACE_WITH_PADDLE_CLIENT_TOKEN";
-    const PRICE_ID = "REPLACE_WITH_PADDLE_PRICE_ID";
+    const CLIENT_TOKEN = "live_5b12e94dfba4a69d6c66fd02ad7";
+    const PRICE_ID = "pri_01m9tjm4enjy1318m6t366rv39";
     const ready = !CLIENT_TOKEN.startsWith("REPLACE_WITH_") && !PRICE_ID.startsWith("REPLACE_WITH_");
     if (ready) {
       Paddle.Initialize({ token: CLIENT_TOKEN });
-      document.getElementById("setup-note").hidden = true;
     }
     document.getElementById("buy").addEventListener("click", function () {
       if (!ready) {

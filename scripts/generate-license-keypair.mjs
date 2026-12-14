@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Create the Ed25519 keypair the owner uses to sign Pro licenses.
- * The public key goes in billing.config.js. The private key stays offline.
+ * Create an Ed25519 keypair. Do not run this if billing.config.js already
+ * has the published public key: a new pair will not match keys buyers use.
+ * The private key stays offline. The public key is not a secret.
  *
  *   node scripts/generate-license-keypair.mjs --private-out license-private.pem
  */

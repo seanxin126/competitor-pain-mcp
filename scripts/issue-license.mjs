@@ -6,8 +6,11 @@
  *   node scripts/issue-license.mjs \
  *     --key-file license-private.pem \
  *     --email buyer@example.com \
- *     --txn txn_01h... \
  *     --days 35
+ *
+ * The printed key uses the shared format (signature over the JSON bytes,
+ * buyer email in "sub"). --txn is accepted and ignored; that field is not
+ * part of the shared key.
  */
 
 import { readFile } from "node:fs/promises";
@@ -30,6 +33,10 @@ const now = args.now === undefined ? undefined : Number(args.now);
 if (args.now !== undefined && !Number.isFinite(now)) {
   process.stderr.write("--now must be a unix time in milliseconds.\n");
   process.exit(1);
+}
+
+if (args.txn) {
+  process.stderr.write("The shared key format has no transaction field. --txn is ignored.\n");
 }
 
 try {
