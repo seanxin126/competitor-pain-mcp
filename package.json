@@ -1,7 +1,7 @@
 {
   "name": "competitor-pain-mcp",
-  "version": "1.0.0",
-  "description": "Zero-dependency stdio MCP server that wraps the seanxin/b2b-buying-intent-pain-radar Apify actor and exposes a scan_competitor_pain tool.",
+  "version": "1.1.0",
+  "description": "Zero-dependency stdio MCP server that wraps the seanxin/b2b-buying-intent-pain-radar Apify actor. Free tier caps scans at 5 results. Pro ($10/mo, Paddle) unlocks 500 after a locally verified signed license.",
   "type": "module",
   "main": "index.js",
   "bin": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "test": "node test_mcp.mjs"
+    "test": "node test_license.mjs && node test_mcp.mjs"
   },
   "engines": {
     "node": ">=18"

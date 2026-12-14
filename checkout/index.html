@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SignalRadar Pro — $10/mo</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font-family: Georgia, "Iowan Old Style", serif; margin: 0; color: #1c1915; background: #f6f3ec; }
+    main { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    h1 { font-size: 2rem; line-height: 1.2; margin-bottom: 0.25rem; }
+    h2 { font-size: 1.25rem; margin-top: 2rem; }
+    .price { font-size: 1.5rem; margin: 0.5rem 0 1rem; }
+    button { font: inherit; background: #1c1915; color: #f6f3ec; border: 0; padding: 0.75rem 1.25rem; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #d9d2c5; }
+    code { font-family: ui-monospace, monospace; font-size: 0.9em; }
+    .note { background: #fff; border: 1px solid #d9d2c5; padding: 0.75rem 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>SignalRadar</p>
+    <h1>Competitor Pain Radar Pro</h1>
+    <p class="price">$10 per month</p>
+    <p>
+      Live B2B buying-intent scans across Hacker News, Reddit, GitHub Issues, and Dev.to.
+      Sold by <strong>REPLACE_WITH_SELLER_LEGAL_NAME</strong>.
+      Paddle is the merchant of record and processes the payment.
+    </p>
+    <p class="note" id="setup-note">
+      Buyers pay at
+      <a href="https://signalradar.seanxin.qzz.io/">https://signalradar.seanxin.qzz.io/</a>.
+      This file is not that page. The legal name and contact email below are still placeholders.
+    </p>
+    <p><button type="button" id="buy">Subscribe — $10/mo</button></p>
+
+    <h2>What you get</h2>
+    <table>
+      <thead>
+        <tr><th></th><th>Free</th><th>Pro</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Results per scan</td><td>5</td><td>500</td></tr>
+        <tr><td>Sample scan with no Apify token</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Price</td><td>$0</td><td>$10/mo</td></tr>
+      </tbody>
+    </table>
+    <p>
+      Pro is a license key for the <code>competitor-pain-mcp</code> server.
+      The key raises the result cap from 5 to 500. It does not include an Apify token.
+      Live scans still use your own <code>APIFY_TOKEN</code>.
+    </p>
+
+    <h2>How the license key arrives</h2>
+    <p>
+      After Paddle confirms payment, the seller emails one license key to the address
+      you used at checkout. That email is sent by hand. Put the key in
+      <code>SIGNALRADAR_PRO_KEY</code> on the MCP server. Each key lasts 35 days.
+      When the subscription renews, the seller emails the next key. If you cancel,
+      no further key is sent. The current key keeps working until the date in the key.
+    </p>
+
+    <h2>Terms of sale</h2>
+    <p>
+      These terms are between you and <strong>REPLACE_WITH_SELLER_LEGAL_NAME</strong>
+      (“the seller”). Paddle.com Market Ltd. is the merchant of record for the payment,
+      tax, and the buyer checkout. The seller is an individual, not a company.
+    </p>
+    <ul>
+      <li>The product is a digital license for SignalRadar Pro at $10 USD per month.</li>
+      <li>The license is a signed key for your own use with the competitor-pain MCP server.</li>
+      <li>A key can be copied. Monthly expiry is what limits a shared key. Do not publish your key.</li>
+      <li>The seller can refuse a renewal key if a payment fails, is refunded, or is charged back.</li>
+      <li>The free server keeps working if you do not buy, or if a key is rejected or expires.</li>
+    </ul>
+
+    <h2>Cancellation and refunds</h2>
+    <p>
+      You can cancel the subscription from the Paddle receipt or Paddle’s customer portal.
+      Cancellation stops the next charge. It does not delete a key that was already emailed;
+      that key works until it expires. The seller does not run an instant kill switch.
+    </p>
+    <p>
+      Payment questions, invoices, and refund requests are handled by Paddle as merchant of
+      record, under Paddle’s buyer terms. If a paid key never arrives, email
+      <strong>REPLACE_WITH_CONTACT_EMAIL</strong> with your Paddle receipt.
+    </p>
+
+    <h2>Privacy</h2>
+    <p>
+      The MCP server runs on your machine. It checks the license key locally and does not
+      send the key to the seller. A live scan sends your query to Apify only when you set
+      <code>APIFY_TOKEN</code>. Sample mode does not call Apify.
+    </p>
+    <p>
+      Paddle collects the email and payment details needed to charge the subscription.
+      The seller sees the email and the transaction id in the Paddle dashboard, and uses
+      the email to send the license key. The seller does not receive your card number.
+    </p>
+
+    <h2>Contact</h2>
+    <p>
+      REPLACE_WITH_SELLER_LEGAL_NAME<br>
+      REPLACE_WITH_CONTACT_EMAIL
+    </p>
+  </main>
+  <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+  <script>
+    const CLIENT_TOKEN = "live_5b12e94dfba4a69d6c66fd02ad7";
+    const PRICE_ID = "pri_01m9tjm4enjy1318m6t366rv39";
+    const ready = !CLIENT_TOKEN.startsWith("REPLACE_WITH_") && !PRICE_ID.startsWith("REPLACE_WITH_");
+    if (ready) {
+      Paddle.Initialize({ token: CLIENT_TOKEN });
+    }
+    document.getElementById("buy").addEventListener("click", function () {
+      if (!ready) {
+        window.alert("Checkout is not configured yet. The seller still needs to paste the Paddle client token and price id into this page.");
+        return;
+      }
+      Paddle.Checkout.open({ items: [{ priceId: PRICE_ID, quantity: 1 }] });
+    });
+  </script>
+</body>
+</html>

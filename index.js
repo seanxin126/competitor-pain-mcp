@@ -5,12 +5,20 @@
  * Wraps the Apify actor `seanxin/b2b-buying-intent-pain-radar` and exposes a
  * single tool, `scan_competitor_pain`, to MCP clients over JSON-RPC 2.0 on
  * stdin/stdout. No runtime dependencies; uses the built-in fetch (Node >= 18).
+ *
+ * Pro is a $10/mo Paddle subscription. Paddle does not validate license keys
+ * for a local app, so this process checks an owner-signed Ed25519 license
+ * locally. With no APIFY_TOKEN it returns labeled sample output.
  */
 
 import { createInterface } from "node:readline";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { billingConfig } from "./billing.config.js";
+import { verifyLicense } from "./license.js";
 
 const SERVER_NAME = "competitor-pain-mcp";
-const SERVER_VERSION = "1.0.0";
+const SERVER_VERSION = "1.1.0";
 const APIFY_ACTOR = "seanxin/b2b-buying-intent-pain-radar";
 const APIFY_ENDPOINT =
   "https://api.apify.com/v2/acts/seanxin~b2b-buying-intent-pain-radar/run-sync-get-dataset-items";
@@ -27,37 +35,39 @@ const DEFAULT_INPUT = {
   maxResults: 50,
 };
 
-// Freemium layering.
-const FREE_MAX_RESULTS = 5;
-const PRO_MAX_RESULTS = 500;
+export const FREE_MAX_RESULTS = 5;
+export const PRO_MAX_RESULTS = 500;
 const PRO_KEY_ENV = "SIGNALRADAR_PRO_KEY";
-const UPGRADE_URL = "https://seanxin126.github.io/signalradar/";
+const CHECKOUT_URL_ENV = "SIGNALRADAR_CHECKOUT_URL";
 
-function getProKey() {
-  return (process.env[PRO_KEY_ENV] || "").trim();
-}
-
-function isPro(key) {
-  return typeof key === "string" && key.length > 0;
-}
-
-function clampMaxResults(requested, pro) {
-  const ceiling = pro ? PRO_MAX_RESULTS : FREE_MAX_RESULTS;
-  const min = 5;
-  const val = Number(requested);
-  if (!Number.isFinite(val)) return min;
-  return Math.max(min, Math.min(val, ceiling));
-}
-
-function proUpgradeNotice() {
-  return (
-    "\n---\n" +
-    "You are on the Free plan (max 5 results per scan).\n" +
-    "Upgrade to Pro: unlock 500 results/scan, full history & custom radars. $0/mo.\n" +
-    "Get your key at: " + UPGRADE_URL + "\n" +
-    "Set the environment variable " + PRO_KEY_ENV + " to activate Pro on this server."
-  );
-}
+const SAMPLE_ITEMS = [
+  {
+    intentScore: 5,
+    source: "reddit",
+    title: "Example only: HubSpot pricing jumped and the team is evaluating alternatives",
+    url: "https://example.com/signalradar/sample-hubspot",
+    painCategory: "pricing",
+    matchedKeywords: ["HubSpot", "pricing"],
+    publishedAt: "2026-01-15",
+    author: "sample-user",
+    safeReplyAngle:
+      "Example angle: acknowledge the price increase and offer a short comparison. Do not drop a pitch link.",
+    snippet: "SAMPLE: this is not a live post. Set APIFY_TOKEN to scan real threads.",
+  },
+  {
+    intentScore: 4,
+    source: "hackernews",
+    title: "Example only: looking for a Datadog alternative after the last invoice",
+    url: "https://example.com/signalradar/sample-datadog",
+    painCategory: "switching",
+    matchedKeywords: ["Datadog", "alternative"],
+    publishedAt: "2026-02-02",
+    author: "sample-user",
+    safeReplyAngle:
+      "Example angle: ask which part of the bill hurt and share a concrete limit, without pitching.",
+    snippet: "SAMPLE: this is not a live post. Set APIFY_TOKEN to scan real threads.",
+  },
+];
 
 const TOOL = {
   name: "scan_competitor_pain",
@@ -65,7 +75,8 @@ const TOOL = {
     "Scan HackerNews, Reddit, GitHub Issues, and Dev.to for B2B buying/switching " +
     "intent signals about the competitors you are tracking. Returns qualified leads " +
     "with an intent score, pain category, a verbatim snippet, a source URL, and a " +
-    "non-spam safe reply angle.",
+    "non-spam safe reply angle. Free plan returns at most 5 signals. Pro ($10/mo) " +
+    "can request up to 500. With no APIFY_TOKEN the tool returns labeled sample data.",
   inputSchema: {
     type: "object",
     properties: {
@@ -113,7 +124,8 @@ const TOOL = {
         minimum: 5,
         maximum: 500,
         default: 50,
-        description: "Cap the number of returned signals.",
+        description:
+          "Cap the number of returned signals. Free plan is capped at 5. A valid Pro license can request up to 500.",
       },
     },
     required: ["competitors"],
@@ -121,17 +133,62 @@ const TOOL = {
   },
 };
 
-function missingTokenMessage() {
+function clock(now) {
+  if (typeof now === "function") return now();
+  if (typeof now === "number") return now;
+  return Date.now();
+}
+
+function checkoutUrlFrom(env, override) {
+  if (typeof override === "string" && override.trim()) return override.trim();
+  const fromEnv = (env[CHECKOUT_URL_ENV] || "").trim();
+  if (fromEnv) return fromEnv;
+  return billingConfig.checkoutUrl;
+}
+
+function clampMaxResults(requested, pro) {
+  const ceiling = pro ? PRO_MAX_RESULTS : FREE_MAX_RESULTS;
+  const min = 5;
+  const val = Number(requested);
+  if (!Number.isFinite(val)) return min;
+  return Math.max(min, Math.min(val, ceiling));
+}
+
+function formatUtcDate(expSeconds) {
+  return new Date(expSeconds * 1000).toISOString().slice(0, 10);
+}
+
+function planNotice(license, checkoutUrl) {
+  const price = billingConfig.priceLabel;
+  if (license.pro) {
+    return `\n---\nPro license active until ${formatUtcDate(license.exp)} (UTC).`;
+  }
+  const lines = [
+    "\n---",
+    `You are on the Free plan (max ${FREE_MAX_RESULTS} results per scan).`,
+  ];
+  if (license.reason === "invalid") {
+    lines.push("The license key was not accepted, so this scan stayed on the Free plan.");
+  } else if (license.reason === "expired") {
+    lines.push("The license key has expired, so this scan is on the Free plan.");
+  } else if (license.reason === "not_configured") {
+    lines.push(
+      "Pro license checking is not configured on this server yet, so this scan is on the Free plan."
+    );
+  }
+  lines.push(`Upgrade to Pro (${price}): up to ${PRO_MAX_RESULTS} results per scan.`);
+  lines.push(`Buy Pro (${price}): ${checkoutUrl}`);
+  lines.push(
+    `After you pay, the seller emails a license key. Set ${PRO_KEY_ENV} to that key.`
+  );
+  return lines.join("\n");
+}
+
+function demoBanner() {
   return (
- "Missing APIFY_TOKEN environment variable.\n\n" +
- "The `scan_competitor_pain` tool needs an Apify API token to call the " +
- `b2b-buying-intent-pain-radar actor. To fix:\n\n` +
- `  1. Create a personal access token at https://apify.com/account/integrations\n` +
- `  2. Export it in the environment that starts this server:\n` +
- `       export APIFY_TOKEN=apify_api_xxx\n` +
- `  3. Re-run the tool call.\n\n` +
- `Actor details: ${APIFY_ACTOR_PAGE}\n` +
- "Docs: https://docs.apify.com/api#section/Authentication"
+    "SAMPLE DATA — no APIFY_TOKEN is set, so these leads are examples, not live posts.\n" +
+    "Create a token at https://console.apify.com/account/integrations and set APIFY_TOKEN for a real scan.\n" +
+    `Actor: ${APIFY_ACTOR_PAGE}`
   );
 }
 
@@ -161,17 +218,21 @@ function buildBody(args = {}, pro = false) {
 function formatResults(items) {
   if (!items.length) {
     return (
- "No qualified buying-intent signals matched the given filters.\n" +
- "Try widening `daysBack`, lowering `minIntentScore`, or adding niche keywords."
+      "No qualified buying-intent signals matched the given filters.\n" +
+      "Try widening `daysBack`, lowering `minIntentScore`, or adding niche keywords."
     );
   }
   const lines = [`Found ${items.length} qualified buying-intent signal(s).`];
   items.forEach((it, i) => {
     lines.push("");
-    lines.push(`#${i + 1}  [intent=${it.intentScore ?? "?"}] (${it.source ?? "unknown"}) ${it.title ?? ""}`);
+    lines.push(
+      `#${i + 1}  [intent=${it.intentScore ?? "?"}] (${it.source ?? "unknown"}) ${it.title ?? ""}`
+    );
     lines.push(`    url:        ${it.url ?? ""}`);
     lines.push(`    pain:       ${it.painCategory ?? ""}`);
-    lines.push(`    keywords:   ${(Array.isArray(it.matchedKeywords) ? it.matchedKeywords : []).join(", ")}`);
+    lines.push(
+      `    keywords:   ${(Array.isArray(it.matchedKeywords) ? it.matchedKeywords : []).join(", ")}`
+    );
     lines.push(`    published:  ${it.publishedAt ?? ""}   author: ${it.author ?? ""}`);
     lines.push(`    safe reply: ${it.safeReplyAngle ?? ""}`);
     lines.push(`    snippet:    ${JSON.stringify(it.snippet ?? "")}`);
@@ -179,21 +240,28 @@ function formatResults(items) {
   return lines.join("\n");
 }
 
-async function scanCompetitorPain(args) {
-  const token = (process.env.APIFY_TOKEN || "").trim();
+export async function scanCompetitorPain(args, deps = {}) {
+  const env = deps.env ?? process.env;
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  const now = clock(deps.now);
+  const publicKey = deps.publicKey ?? billingConfig.licensePublicKey;
+  const checkoutUrl = checkoutUrlFrom(env, deps.checkoutUrl);
+  const license = verifyLicense(env[PRO_KEY_ENV], { publicKey, now });
+  const notice = planNotice(license, checkoutUrl);
+
+  const token = (env.APIFY_TOKEN || "").trim();
   if (!token) {
-    return toolText(missingTokenMessage(), true);
+    return toolText(`${demoBanner()}\n\n${formatResults(SAMPLE_ITEMS)}${notice}`, false);
   }
 
-  const proKey = getProKey();
-  const pro = isPro(proKey);
+  const body = buildBody(args, license.pro);
   const url = `${APIFY_ENDPOINT}?token=${encodeURIComponent(token)}`;
   let res;
   try {
-    res = await fetch(url, {
+    res = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildBody(args, pro)),
+      body: JSON.stringify(body),
     });
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
@@ -218,21 +286,16 @@ async function scanCompetitorPain(args) {
     return toolText(`Apify API error ${res.status}: ${detail}`, true);
   }
 
-  // run-sync-get-dataset-items returns { data: [items], total, ... }; be defensive.
   const items = Array.isArray(parsed)
     ? parsed
     : parsed && Array.isArray(parsed.data)
       ? parsed.data
       : [];
-  let resultText = formatResults(items);
-  if (!pro) {
-    resultText += proUpgradeNotice();
-  }
-  return toolText(resultText, false);
+  const capped = items.slice(0, body.maxResults);
+  return toolText(`${formatResults(capped)}${notice}`, false);
 }
 
 async function dispatch(msg) {
-  // A JSON-RPC message without an "id" is a notification: process, no response.
   const isNotification = !("id" in msg);
   const id = msg.id;
 
@@ -247,7 +310,10 @@ async function dispatch(msg) {
           protocolVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-          instructions: "Call scan_competitor_pain to find qualified B2B buying-intent signals.",
+          instructions:
+            "Call scan_competitor_pain to find qualified B2B buying-intent signals. " +
+            "Without APIFY_TOKEN the tool returns sample data. " +
+            `Free plan caps results at ${FREE_MAX_RESULTS}. Pro (${billingConfig.priceLabel}) requires a signed license in ${PRO_KEY_ENV}.`,
         },
       };
     }
@@ -282,10 +348,7 @@ async function dispatch(msg) {
       };
     }
     default: {
-      if (isNotification) {
-        // Known notification (e.g. notifications/initialized) and anything else: no response.
-        return undefined;
-      }
+      if (isNotification) return undefined;
       return {
         jsonrpc: "2.0",
         id,
@@ -309,7 +372,9 @@ async function main() {
     try {
       msg = JSON.parse(trimmed);
     } catch {
-      process.stderr.write(`[competitor-pain-mcp] ignoring malformed line: ${trimmed.slice(0, 200)}\n`);
+      process.stderr.write(
+        `[competitor-pain-mcp] ignoring malformed line: ${trimmed.slice(0, 200)}\n`
+      );
       continue;
     }
     const response = await dispatch(msg);
@@ -317,7 +382,17 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  process.stderr.write(`[competitor-pain-mcp] fatal: ${err && err.stack ? err.stack : err}\n`);
-  process.exit(1);
-});
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return import.meta.url === pathToFileURL(path.resolve(entry)).href;
+}
+
+if (isMainModule()) {
+  main().catch((err) => {
+    process.stderr.write(
+      `[competitor-pain-mcp] fatal: ${err && err.stack ? err.stack : err}\n`
+    );
+    process.exit(1);
+  });
+}
